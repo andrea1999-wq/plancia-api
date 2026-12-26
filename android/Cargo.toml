@@ -1,0 +1,37 @@
+[package]
+name = "plancia-android"
+version = "0.7.0"
+description = "Il motore di Plancia per l'app Android: ponte JNI, terminale e desktop remoto"
+edition = "2024"
+publish = false
+
+[lib]
+name = "motore"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+plancia-motore = { path = ".." }
+alacritty_terminal = { version = "0.26", default-features = false }
+base64 = "0.22"
+jni = "0.22"
+serde_json = { version = "1", features = ["preserve_order"] }
+ironrdp = { version = "0.19", default-features = false, features = ["connector", "session", "graphics", "input", "displaycontrol", "dvc", "svc", "pdu"] }
+x509-cert = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[dev-dependencies]
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+ironrdp-server = { version = "0.15", default-features = false, features = ["helper", "rustls-ring"] }
+rcgen = "0.14.12"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
