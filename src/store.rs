@@ -207,7 +207,7 @@ mod tests {
     /// Un archivio scritto dalla vecchia versione 0.4: deve aprirsi per sempre, e uguale.
     #[test]
     fn archivio_della_versione_vecchia() {
-        let e = vault::parse(include_str!("../prove/archivio-0.4.plancia")).unwrap(); let u = vault::derive("Pässword è finta", &e.kdf).unwrap(); let items = vault::unseal(&e, &u).unwrap();
+        let e = vault::parse(include_str!("../fixtures/vault-0.4.plancia")).unwrap(); let u = vault::derive("Pässword è finta", &e.kdf).unwrap(); let items = vault::unseal(&e, &u).unwrap();
         assert_eq!(items[0]["name"], "Città 日本 \"x\""); assert_eq!(items[0]["campoNuovo"], json!([1, { "b": null }]));
         let e = vault::parse(&vault::seal(&items, &u).unwrap()).unwrap(); assert_eq!(vault::unseal(&e, &u).unwrap(), items)
     }

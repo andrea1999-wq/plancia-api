@@ -1,17 +1,17 @@
 //! Il motore dentro l'app Android. Kotlin vede una sola classe, `it.plancia.app.Motore`: domande in JSON e un terminale.
 //! Qui non c'è rete: collegamenti, file e finestre li fa l'app.
 pub mod desktop;
-pub mod domande;
-pub mod schermo;
+pub mod questions;
+pub mod screen;
 
 use jni::{EnvUnowned, errors::{Error, ThrowRuntimeExAndDefault}, objects::{JByteArray, JClass, JIntArray}, sys::{jint, jlong}};
-use schermo::Schermo;
+use screen::Schermo;
 use std::sync::Mutex;
 
 /// Domanda e risposta in JSON, UTF-8. Gli errori previsti tornano come {"errore": …}: un'eccezione vuol dire che c'è un difetto.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_it_plancia_app_Motore_chiedi<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, q: JByteArray<'l>) -> JByteArray<'l> {
-    env.with_env(|env| -> Result<_, Error> { let q = env.convert_byte_array(&q)?; let r = domande::rispondi(&q); env.byte_array_from_slice(&r) }).resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|env| -> Result<_, Error> { let q = env.convert_byte_array(&q)?; let r = questions::rispondi(&q); env.byte_array_from_slice(&r) }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 type Presa = Mutex<Schermo>;

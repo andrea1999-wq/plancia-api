@@ -1,7 +1,7 @@
-//! Stesso dizionario dell'interfaccia (src/shared/testi.ts): il testo italiano fa da chiave.
+//! Stesso dizionario dell'interfaccia (src/shared/texts.ts): il testo italiano fa da chiave.
 use std::{collections::HashMap, sync::{LazyLock, RwLock}};
 
-static TESTI: LazyLock<HashMap<String, [String; 2]>> = LazyLock::new(|| serde_json::from_str(include_str!("../dati/testi.json")).expect("dizionario"));
+static TESTI: LazyLock<HashMap<String, [String; 2]>> = LazyLock::new(|| serde_json::from_str(include_str!("../data/i18n.json")).expect("dizionario"));
 static LANG: RwLock<&'static str> = RwLock::new("it");
 
 pub fn set(code: &str) { *LANG.write().unwrap() = match code.get(..2).unwrap_or("").to_lowercase().as_str() { "it" => "it", "de" => "de", _ => "en" } }

@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 #[derive(Deserialize)]
 struct Rules { danger: Vec<String>, read: String, writes: String, secrets: Vec<(String, String)>, #[cfg(test)] esempi: Vec<(String, String, bool, String)> }
 struct Compiled { danger: Vec<Regex>, read: Regex, writes: Regex, secrets: Vec<(Regex, String)> }
-fn rules() -> Rules { serde_json::from_str(include_str!("../dati/rischi.json")).expect("regole") }
+fn rules() -> Rules { serde_json::from_str(include_str!("../data/risks.json")).expect("regole") }
 static R: LazyLock<Compiled> = LazyLock::new(|| { let c = |s: &str| Regex::new(s).expect("regola"); let r = rules(); Compiled { danger: r.danger.iter().map(|x| c(x)).collect(), read: c(&r.read), writes: c(&r.writes), secrets: r.secrets.into_iter().map(|(x, to)| (c(&x), to.replace("$1", "${1}"))).collect() } });
 static QUIET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d?>\s*/dev/null|\d>&\d|&>\s*/dev/null").unwrap());
 static SUDO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sudo\s+(-n\s+)?").unwrap());
