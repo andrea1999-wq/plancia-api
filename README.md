@@ -20,7 +20,7 @@ cd android && cargo test      # terminal and remote desktop
 ```
 `data/i18n.json` and `data/risks.json` are generated in the Windows and Linux repository. Code comments are in Italian.
 
-Security: [SECURITY.md](SECURITY.md). Source-available, **not** open source: free to read, build, modify, share and use, also at work. No reselling. See [LICENSE](LICENSE).
+Security: [SECURITY.md](SECURITY.md). [PolyForm Noncommercial 1.0.0](LICENSE): source-available, **not** open source. Free to read, build, modify, share and use for any noncommercial purpose; commercial use isn't allowed.
 
 ---
 
@@ -42,4 +42,4 @@ Il motore in Rust comune a [Plancia per Windows e Linux](https://github.com/andr
 
 `data/i18n.json` e `data/risks.json` si creano nel repository per Windows e Linux.
 
-Sicurezza: [SECURITY.md](SECURITY.md#italiano). Il codice si può leggere, compilare, modificare, condividere e usare gratis, anche per lavoro. Non si può rivendere. Vedi [LICENSE](LICENSE).
+Sicurezza: [SECURITY.md](SECURITY.md#italiano). [PolyForm Noncommercial 1.0.0](LICENSE): il codice si può leggere, compilare, modificare, condividere e usare gratis, ma non per scopi commerciali.
