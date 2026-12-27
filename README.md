@@ -32,7 +32,7 @@ You only want to use Plancia? You don't need this repository:
 | `src/vault.rs` | encrypted vault: scrypt + AES-256-GCM |
 | `src/store.rs` | local copy, daily backups, merge with the file shared between devices, item by item |
 | `src/drive.rs` | finds the common drives: Google Drive, OneDrive, Dropbox, iCloud Drive, Nextcloud, kDrive and others |
-| `src/vpnconf.rs` | checks WireGuard and OpenVPN profiles, removes scripts and plugins |
+| `src/vpnconf.rs` | checks WireGuard, Headscale and OpenVPN profiles, removes scripts and plugins |
 | `src/risk.rs` | recognises risky commands and hides secrets |
 | `android/` | bridge for the Android app: terminal and remote desktop |
 | `data/` | texts in English, German and Italian, rules and the read-only scripts for the server status |
@@ -85,7 +85,7 @@ Vuoi solo usare Plancia? Questo repository non ti serve:
 | `src/vault.rs` | archivio cifrato: scrypt + AES-256-GCM |
 | `src/store.rs` | copia locale, copie giornaliere, unione con il file condiviso fra i dispositivi, elemento per elemento |
 | `src/drive.rs` | trova i drive più comuni: Google Drive, OneDrive, Dropbox, iCloud Drive, Nextcloud, kDrive e altri |
-| `src/vpnconf.rs` | controlla i profili WireGuard e OpenVPN, toglie script e plugin |
+| `src/vpnconf.rs` | controlla i profili WireGuard, Headscale e OpenVPN, toglie script e plugin |
 | `src/risk.rs` | riconosce i comandi rischiosi e nasconde i segreti |
 | `android/` | ponte per l'app Android: terminale e desktop remoto |
 | `data/` | testi in italiano, inglese e tedesco, regole e script di sola lettura per lo stato dei server |

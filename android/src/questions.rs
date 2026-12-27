@@ -25,6 +25,7 @@ fn fai(q: &Value) -> Result<Value, Fail> {
         "unisci" => { let (a, b) = (voci(&q["a"])?, voci(&q["b"])?); let m = vault::merge(&[&a, &b]); json!({ "comeA": vault::same(&m, &a), "comeB": vault::same(&m, &b), "voci": m }) }
         "rischio" => json!({ "rischio": risk::classify(s(q, "comando")), "nascosti": risk::hidden(s(q, "comando")) }),
         "wireguard" => vpnconf::parse_wg(s(q, "profilo")).map(|w| json!({ "dns": !w.dns.is_empty(), "motore": vpnconf::telefono(&w) })).map_err(Fail::Other)?,
+        "headscale" => json!(vpnconf::headscale(s(q, "server"), s(q, "segreto"), s(q, "chiave"), s(q, "telefono")).map_err(Fail::Other)?),
         x => return Err(no(format!("domanda sconosciuta: {x}"))),
     })
 }

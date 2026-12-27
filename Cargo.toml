@@ -1,6 +1,6 @@
 [package]
 name = "plancia-motore"
-version = "0.7.1"
+version = "0.7.2"
 description = "Motore comune di Plancia: archivio cifrato, sincronizzazione, regole sui comandi e profili VPN"
 edition = "2024"
 publish = false

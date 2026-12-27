@@ -38,6 +38,19 @@ pub fn telefono(w: &Wg) -> String {
     } l.push(String::new()); l.join("\n")
 }
 
+// ---------- Headscale ----------
+/// Indirizzo del server: senza "https://" lo si aggiunge. Niente utente, percorso o altro.
+pub fn headscale_url(t: &str) -> Result<String, String> {
+    let bad = || tr!("Indirizzo del server Headscale non valido"); let t = t.trim().trim_end_matches('/'); let (scheme, rest) = t.split_once("://").unwrap_or(("https", t)); let scheme = scheme.to_lowercase(); if scheme != "https" && scheme != "http" { return Err(bad()) }
+    let with = if rest.rsplit_once(':').is_some_and(|x| !x.1.contains(']')) { rest.to_string() } else { format!("{rest}:443") }; if !is_endpoint(&with) { return Err(bad()) } Ok(format!("{scheme}://{}", rest.to_lowercase()))
+}
+/// Prime righe per il motore (headscale/main.go): solo valori già controllati. `secret` cifra l'identità di questo dispositivo sul disco, `key` è la chiave di accesso facoltativa.
+pub fn headscale(server: &str, secret: &str, key: &str, device: &str) -> Result<String, String> {
+    if secret.len() != 64 || !secret.bytes().all(|c| c.is_ascii_hexdigit()) { return Err(tr!("Profilo Headscale rovinato: eliminalo e aggiungilo di nuovo")) } if key.len() > 300 || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') { return Err(tr!("Chiave di accesso non valida")) }
+    let name = device.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>(); let name = name.split('-').filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-"); let name = format!("plancia-{name}"); let name = name[..name.len().min(60)].trim_end_matches('-');
+    Ok(format!("server={}\nname={name}\nsecret={secret}\n{}", headscale_url(server)?, if key.is_empty() { String::new() } else { format!("authkey={key}\n") }))
+}
+
 // ---------- OpenVPN ----------
 /// Solo queste direttive passano.
 const ALLOWED: &str = "client dev dev-type dev-node proto proto-force remote remote-random remote-random-hostname resolv-retry nobind bind port lport rport local float persist-key persist-tun persist-local-ip persist-remote-ip
@@ -93,6 +106,12 @@ mod tests { use super::*;
         let t = format!("[Interface]\nPrivateKey = {K} # mia\nAddress = 10.0.0.2/32, fd00::2/128\nDNS = 1.1.1.1, lan\nPostUp = rm -rf /\n[Peer]\nPublicKey = {K}\nEndpoint = [fd00::1]:51820\nAllowedIPs = 0.0.0.0/0"); let w = parse_wg(&t).unwrap(); let c = wireproxy(&w, 1080, "u", "p"); let f = telefono(&w); assert!(f.starts_with("address=10.0.0.2/32\naddress=fd00::2/128\ndns=1.1.1.1\n\nprivate_key=") && f.ends_with("persistent_keepalive_interval=25\nendpoint=[fd00::1]:51820\nallowed_ip=0.0.0.0/0\n") && !f.contains("rm -rf"), "{f}");
         assert_eq!(w.dns, ["1.1.1.1"]); assert!(c.contains("Endpoint = [fd00::1]:51820\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25") && !c.contains("rm"));
         for (a, b) in [("/32", "/33"), (":51820", ":99999"), ("PrivateKey", "X"), ("Endpoint", "X"), ("0.0.0.0/0", "0.0.0.0/0\nx")] { assert!(parse_wg(&t.replacen(a, b, 1)).is_err(), "{b}") }
+    }
+    #[test] fn headscale_profilo() {
+        for (a, b) in [("vpn.example.com", "https://vpn.example.com"), (" https://VPN.example.com/ ", "https://vpn.example.com"), ("http://127.0.0.1:8080", "http://127.0.0.1:8080"), ("vpn.example.com:8443", "https://vpn.example.com:8443")] { assert_eq!(headscale_url(a).unwrap(), b) }
+        for a in ["", "ftp://x", "https://", "a b", "https://x/admin", "u@x", "x\ndir=/"] { assert!(headscale_url(a).is_err(), "{a}") }
+        let k = "ab".repeat(32); assert_eq!(headscale("vpn.example.com", &k, "", "PC di Mario_1").unwrap(), format!("server=https://vpn.example.com\nname=plancia-pc-di-mario-1\nsecret={k}\n")); assert!(headscale("vpn.example.com", &k, "tskey-1", "").unwrap().ends_with("authkey=tskey-1\n"));
+        assert!(headscale("vpn.example.com", "corta", "", "x").is_err()); assert!(headscale("vpn.example.com", &k, "a\ndir=/", "x").is_err()); assert!(headscale("vpn.example.com", &k, "", &"é".repeat(90)).is_ok())
     }
     #[test] fn openvpn() {
         let read = |n: &str| if n == "ca.crt" { Ok(b"CERT".to_vec()) } else { Err("manca".into()) };
