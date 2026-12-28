@@ -7,11 +7,21 @@ pub mod screen;
 use jni::{EnvUnowned, errors::{Error, ThrowRuntimeExAndDefault}, objects::{JByteArray, JClass, JIntArray}, sys::{jint, jlong}};
 use screen::Schermo;
 use std::sync::Mutex;
+use zeroize::Zeroizing;
 
 /// Domanda e risposta in JSON, UTF-8. Gli errori previsti tornano come {"errore": …}: un'eccezione vuol dire che c'è un difetto.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_it_plancia_app_Motore_chiedi<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, q: JByteArray<'l>) -> JByteArray<'l> {
-    env.with_env(|env| -> Result<_, Error> { let q = env.convert_byte_array(&q)?; let r = questions::rispondi(&q); env.byte_array_from_slice(&r) }).resolve::<ThrowRuntimeExAndDefault>()
+    env.with_env(|env| -> Result<_, Error> { let q = Zeroizing::new(env.convert_byte_array(&q)?); env.byte_array_from_slice(&questions::rispondi(&q, &[])) }).resolve::<ThrowRuntimeExAndDefault>()
+}
+/// Come `chiedi`, con la chiave dell'archivio a parte: chi chiama la cancella appena ha la risposta.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_it_plancia_app_Motore_chiediCon<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, q: JByteArray<'l>, chiave: JByteArray<'l>) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_, Error> { let (q, k) = (Zeroizing::new(env.convert_byte_array(&q)?), Zeroizing::new(env.convert_byte_array(&chiave)?)); env.byte_array_from_slice(&questions::rispondi(&q, &k)) }).resolve::<ThrowRuntimeExAndDefault>()
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_it_plancia_app_Motore_ricava<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, password: JByteArray<'l>, kdf: JByteArray<'l>) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_, Error> { let p = Zeroizing::new(env.convert_byte_array(&password)?); let k = env.convert_byte_array(&kdf)?; env.byte_array_from_slice(&questions::deriva(&p, &k)) }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
 type Presa = Mutex<Schermo>;

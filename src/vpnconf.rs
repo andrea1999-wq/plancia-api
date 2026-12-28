@@ -39,11 +39,13 @@ pub fn telefono(w: &Wg) -> String {
 }
 
 // ---------- Headscale ----------
-/// Indirizzo del server: senza "https://" lo si aggiunge. Niente utente, percorso o altro.
+/// Indirizzo del server: senza "https://" lo si aggiunge. Niente utente, percorso o altro. Senza cifratura solo su questo stesso PC: la prima chiave del server arriverebbe leggibile e modificabile.
 pub fn headscale_url(t: &str) -> Result<String, String> {
     let bad = || tr!("Indirizzo del server Headscale non valido"); let t = t.trim().trim_end_matches('/'); let (scheme, rest) = t.split_once("://").unwrap_or(("https", t)); let scheme = scheme.to_lowercase(); if scheme != "https" && scheme != "http" { return Err(bad()) }
-    let with = if rest.rsplit_once(':').is_some_and(|x| !x.1.contains(']')) { rest.to_string() } else { format!("{rest}:443") }; if !is_endpoint(&with) { return Err(bad()) } Ok(format!("{scheme}://{}", rest.to_lowercase()))
+    let with = if rest.rsplit_once(':').is_some_and(|x| !x.1.contains(']')) { rest.to_string() } else { format!("{rest}:443") }; if !is_endpoint(&with) { return Err(bad()) } let host = with.rsplit_once(':').map_or("", |x| x.0).to_lowercase(); if scheme == "http" && !matches!(&*host, "127.0.0.1" | "[::1]" | "localhost") { return Err(tr!("Il server Headscale deve usare https: con http chi sta in mezzo può sostituirsi a lui")) } Ok(format!("{scheme}://{}", rest.to_lowercase()))
 }
+/// La pagina sta sullo stesso server?
+pub fn same_site(server: &str, page: &str) -> bool { let Ok(own) = headscale_url(server) else { return false }; let site = |u: &str| { let (a, r) = u.split_once("://")?; let r = r.split(['/', '?', '#', '\\']).next()?.to_lowercase(); let a = a.to_lowercase(); Some((r.trim_end_matches(if a == "https" { ":443" } else { ":80" }).to_string(), a)) }; site(&own) == site(page) }
 /// Prime righe per il motore (headscale/main.go): solo valori già controllati. `secret` cifra l'identità di questo dispositivo sul disco, `key` è la chiave di accesso facoltativa.
 pub fn headscale(server: &str, secret: &str, key: &str, device: &str) -> Result<String, String> {
     if secret.len() != 64 || !secret.bytes().all(|c| c.is_ascii_hexdigit()) { return Err(tr!("Profilo Headscale rovinato: eliminalo e aggiungilo di nuovo")) } if key.len() > 300 || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') { return Err(tr!("Chiave di accesso non valida")) }
@@ -109,7 +111,8 @@ mod tests { use super::*;
     }
     #[test] fn headscale_profilo() {
         for (a, b) in [("vpn.example.com", "https://vpn.example.com"), (" https://VPN.example.com/ ", "https://vpn.example.com"), ("http://127.0.0.1:8080", "http://127.0.0.1:8080"), ("vpn.example.com:8443", "https://vpn.example.com:8443")] { assert_eq!(headscale_url(a).unwrap(), b) }
-        for a in ["", "ftp://x", "https://", "a b", "https://x/admin", "u@x", "x\ndir=/"] { assert!(headscale_url(a).is_err(), "{a}") }
+        for a in ["", "ftp://x", "https://", "a b", "https://x/admin", "u@x", "x\ndir=/", "http://vpn.example.com", "http://192.168.1.5:8080", "http://127.0.0.1.example.com"] { assert!(headscale_url(a).is_err(), "{a}") }
+        for (p, ok) in [("https://vpn.example.com/register/x", true), ("https://VPN.example.com:443/a", true), ("https://vpn.example.com.evil.example/a", false), ("https://vpn.example.com@evil.example/", false), ("http://vpn.example.com/a", false), ("https://evil.example\\@vpn.example.com/", false), ("https://vpn.example.com:8443/", false)] { assert_eq!(same_site("vpn.example.com", p), ok, "{p}") }
         let k = "ab".repeat(32); assert_eq!(headscale("vpn.example.com", &k, "", "PC di Mario_1").unwrap(), format!("server=https://vpn.example.com\nname=plancia-pc-di-mario-1\nsecret={k}\n")); assert!(headscale("vpn.example.com", &k, "tskey-1", "").unwrap().ends_with("authkey=tskey-1\n"));
         assert!(headscale("vpn.example.com", "corta", "", "x").is_err()); assert!(headscale("vpn.example.com", &k, "a\ndir=/", "x").is_err()); assert!(headscale("vpn.example.com", &k, "", &"é".repeat(90)).is_ok())
     }
@@ -117,6 +120,8 @@ mod tests { use super::*;
         let read = |n: &str| if n == "ca.crt" { Ok(b"CERT".to_vec()) } else { Err("manca".into()) };
         let o = clean_ovpn("client\nremote \"vpn.x\" 1194\nca ca.crt\nup /tmp/x.sh\nscript-security 2\nplugin a.so\nsetenv opt block-outside-dns\nauth-user-pass\ndown \"rm x\"\n<key>\nK\n</key>\n# x\nverify-x509-name \"C=IT, CN=a b\"\nsetenv PATH x\n<up>\nx\n</up>", read).unwrap();
         assert_eq!(o.config, "auth-user-pass\nclient\nremote vpn.x 1194\n<ca>\nCERT\n</ca>\nblock-outside-dns\n<key>\nK\n</key>\nverify-x509-name \"C=IT, CN=a b\"\n"); assert_eq!(o.removed, ["down", "plugin", "setenv", "up"]); assert!(o.login && o.server == "vpn.x");
+        // A ogni avvio si ripassa quello già ripulito: non deve cambiare niente.
+        let more = clean_ovpn("remote vpn.x\ntls-auth ca.crt 1\npkcs12 ca.crt\nroute 10.0.0.0 255.0.0.0\n<connection>\nremote b 443 tcp\n</connection>\npeer-fingerprint AA:BB", read).unwrap(); for x in [&o, &more] { let y = clean_ovpn(&x.config, |_| Err("nessun file".into())).unwrap(); assert_eq!((&y.config, y.removed.len()), (&x.config, 0)) }
         for t in ["client", "remote x\nca no.crt", "remote x\n<ca>\nx", "remote \"x", "remote x\n<ca>\n<ca>\n</ca>"] { assert!(clean_ovpn(t, read).is_err(), "{t}") }
     }
 }

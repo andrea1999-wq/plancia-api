@@ -24,22 +24,51 @@ pub fn classify(command: &str) -> &'static str {
 }
 /// Caratteri che potrebbero nascondere a chi approva quello che parte davvero.
 pub fn hidden(t: &str) -> bool { t.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n') || matches!(c as u32, 0xad | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x2069 | 0xfeff)) }
-/// Il terminale interattivo sostituisce !x (e ^a^b a inizio riga) con pezzi della cronologia: partirebbe altro rispetto a quello che si legge.
+/// Il terminale interattivo sostituisce !x (e ^a^b a inizio riga) con pezzi della cronologia, anche tra virgolette doppie: partirebbe altro rispetto a quello che si legge.
+/// Si accettano solo i casi in cui né bash né zsh lo fanno: `! `, `!=`, `!(`, `!"`, `$!` da solo e `${!nome}`. Tutto il resto fuori da apici semplici aperti sulla stessa riga si rifiuta.
 pub fn recalls(t: &str) -> bool {
-    let (c, mut quote, mut first): (Vec<char>, bool, bool) = (t.chars().collect(), false, true); let mut i = 0; let mut double = false;
+    // In $'…' la barra vale anche davanti all'apice: qui non si segue, quindi non ci si fida.
+    if t.contains("$'") && t.contains('!') { return true }
+    let c: Vec<char> = t.chars().collect(); let (mut quote, mut double, mut first, mut dollar) = (None, false, true, false); let (mut i, mut row) = (0, 0);
     while i < c.len() {
+        let was = std::mem::replace(&mut dollar, c[i] == '$'); let next = c.get(i + 1).copied();
         match c[i] {
-            '\n' => { first = true; i += 1; continue } '^' if first && !quote => return true, '\'' if !double => quote = !quote, '"' if !quote => double = !double, '\\' if !quote => i += 1,
-            '!' if !quote && !(i > 0 && matches!(c[i - 1], '$' | '[' | '{')) && c.get(i + 1).is_some_and(|n| !n.is_whitespace() && !matches!(n, '=' | '(' | '"')) => return true, _ => {}
+            '\n' => { first = true; row += 1; i += 1; continue } '^' if first => return true, '\'' if !double => quote = if quote.is_none() { Some(row) } else { None }, '"' if quote.is_none() => double = !double,
+            '\\' if quote.is_none() => { i += 1; if next == Some('\n') { first = true; row += 1; i += 1; continue } }
+            '!' if quote != Some(row) => {
+                let calm = next.is_none_or(|n| n.is_whitespace() || matches!(n, '=' | '"')) || next == Some('(') && !double;
+                let last = was && next.is_some_and(|n| matches!(n, ';' | ')' | '&' | '|')); let named = i > 1 && c[i - 1] == '{' && c[i - 2] == '$' && !(i > 2 && c[i - 3] == '\\') && next.is_some_and(|n| n.is_ascii_alphabetic() || n == '_');
+                if !(calm || last || named) { return true }
+            } _ => {}
         }
         first = false; i += 1
     } false
+}
+/// Il comando resta a metà (virgolette aperte, barra in fondo, testo << senza la riga che lo chiude)? La shell aspetterebbe il resto, e il comando dopo ci finirebbe dentro.
+pub fn dangling(t: &str) -> bool {
+    let c: Vec<char> = t.chars().collect(); let (mut i, mut quote, mut ends) = (0, ' ', std::collections::VecDeque::<(String, bool)>::new());
+    while i < c.len() {
+        let x = c[i]; let word = i == 0 || c[i - 1].is_whitespace() || matches!(c[i - 1], ';' | '&' | '|' | '(');
+        match (quote, x) {
+            ('$', '\\') | ('"', '\\') | (' ', '\\') => { if i + 1 == c.len() { return true } i += 1 }
+            ('$', '\'') | ('\'', '\'') | ('"', '"') => quote = ' ', (' ', '\'') => quote = if i > 0 && c[i - 1] == '$' { '$' } else { '\'' }, (' ', '"') => quote = '"',
+            (' ', '#') if word => { while i + 1 < c.len() && c[i + 1] != '\n' { i += 1 } }
+            (' ', '<') if c.get(i + 1) == Some(&'<') => {
+                if c.get(i + 2) == Some(&'<') { i += 3; continue } i += 2; let tabs = c.get(i) == Some(&'-'); if tabs { i += 1 } while matches!(c.get(i), Some(' ')) { i += 1 }
+                let mut w = String::new(); while let Some(&y) = c.get(i) && !y.is_whitespace() && !matches!(y, ';' | '&' | '|' | '<' | '>' | ')') { if !matches!(y, '\'' | '"' | '\\') { w.push(y) } i += 1 } if !w.is_empty() && !w.starts_with(|n: char| n.is_ascii_digit()) { ends.push_back((w, tabs)) } continue
+            }
+            (' ', '\n') if !ends.is_empty() => {
+                i += 1; while let Some((w, tabs)) = ends.front() { if i >= c.len() { return true } let mut l = String::new(); while let Some(&y) = c.get(i) && y != '\n' { l.push(y); i += 1 } i += 1; if (if *tabs { l.trim_start_matches('\t') } else { &l }) == w { ends.pop_front(); } } continue
+            } _ => {}
+        } i += 1
+    } quote != ' ' || !ends.is_empty()
 }
 /// Toglie i segreti più riconoscibili prima di dare il testo all'AI. Non può trovarli tutti.
 pub fn redact(t: &str) -> String { R.secrets.iter().fold(t.to_string(), |t, (r, to)| r.try_replacen(&t, 0, to.as_str()).map_or_else(|_| "[testo non controllabile]".into(), |x| x.into_owned())) }
 
 #[cfg(test)]
 mod tests { use super::*;
-    #[test] fn cronologia() { for c in ["echo ciao!rm", "!!", "ls; !cur", "echo \"a !x\"", "^ls^rm", "ls\n^a^b"] { assert!(recalls(c), "{c}") } for c in ["[ ! -f x ]", "a != b", "echo 'x!y'", "echo \"ciao!\"", "echo ok!", "wait $!; ls", "ls [!a]*", "echo a\\!b", "grep ^a x", "find . ! -name x"] { assert!(!recalls(c), "{c}") } }
+    #[test] fn a_meta() { for c in ["echo 'a", "echo \"a", "ls \\", "cat <<E\na", "cat <<'E'", "echo \"$(ls", "echo $'a\\'", "cat <<A <<B\na\nA\nb"] { assert!(dangling(c), "{c}") } for c in ["ls", "echo 'a\"b'", "echo \"l'altro\"", "ls # l'altro", "echo a#'b'", "cat <<E\nl'altro\nE", "cat <<-'E' > f\nx\n\tE\nls", "cat <<A <<B\na\nA\nb\nB", "cat <<< 'x'", "echo $((1<<2))", "echo $'a\\'b'", "ls \\\n -l", "echo \\'"] { assert!(!dangling(c), "{c}") } }
+    #[test] fn cronologia() { for c in ["echo ciao!rm", "!!", "ls; !cur", "echo \"a !x\"", "^ls^rm", "ls\n^a^b", "a=\"{!-1:gs/status/stop/}\"; eval \"${a:1:-1}\"", "echo x{!echo}", "echo \"[!!]\"", "ls [!a]*", "echo ${!!}", "echo ${!-1}", "echo \\${!ls}", "echo $$!e", "echo $!e", "echo \"a!(x)\"", "echo $'\\'' !x", "echo 'a\n!x'", "# l'altro\n!x", "ls \\\n^a^b"] { assert!(recalls(c), "{c}") } for c in ["[ ! -f x ]", "a != b", "echo 'x!y'", "echo \"ciao!\"", "echo ok!", "wait $!; ls", "wait $!", "echo \"$!\"", "echo ${!nome}", "echo \"${!HO*}\"", "ls [^a]*", "echo a\nls 'x!y'", "echo a\\!b", "grep ^a x", "find . ! -name x"] { assert!(!recalls(c), "{c}") } }
     #[test] fn come_la_versione_electron() { let l = rules().esempi; assert!(l.len() > 100); for (c, risk, h, red) in l { assert_eq!((classify(&c), hidden(&c), redact(&c)), (&*risk, h, red), "{c:?}") } }
 }

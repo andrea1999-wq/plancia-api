@@ -5,3 +5,4 @@ pub mod risk;
 pub mod store;
 pub mod vault;
 pub mod vpnconf;
+pub mod x224;

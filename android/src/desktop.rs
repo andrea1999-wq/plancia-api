@@ -77,7 +77,7 @@ impl Desktop {
         // L'indirizzo del telefono finisce al server ma non serve a niente: non si dà quello vero.
         let mut c = ClientConnector::new(config(q), ([127, 0, 0, 1], 0).into()).with_static_channel(DrdynvcClient::new().with_dynamic_channel(DisplayControlClient::new(|_| Ok(vec![]))));
         let mut o = WriteBuf::new(); c.step_no_input(&mut o).map_err(|e| spiega(&e, false))?;
-        Ok((Self { fase: Fase::Saluto(Box::new(c)), server: q["server"].as_str().unwrap_or("").to_owned(), buf: vec![], tasti: Database::new(), sporco: None, attesa: None }, o.into_inner()))
+        Ok((Self { fase: Fase::Saluto(Box::new(c)), server: q["server"].as_str().unwrap_or("").to_owned(), buf: vec![], tasti: Database::new(), sporco: None, attesa: None }, plancia_motore::x224::anonymous(o.filled())))
     }
     /// Risposta al saluto e certificato del server, a TLS fatto. Senza certificato il server ha rifiutato.
     pub fn sicuro(&mut self, risposta: &[u8], cert: &[u8]) -> Esito { let r = self.fai_sicuro(risposta, cert); self.esito(r) }

@@ -2579,12 +2579,11 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plancia-android"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
  "ironrdp",
  "ironrdp-server",
  "jni",
@@ -2594,11 +2593,12 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "x509-cert",
+ "zeroize",
 ]
 
 [[package]]
 name = "plancia-motore"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",

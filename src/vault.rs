@@ -34,8 +34,8 @@ fn aad(k: &Kdf) -> String { format!("plancia|1|{}|{}|{}|{}|{}", k.name, k.n, k.r
 
 pub fn derive(password: &str, k: &Kdf) -> Result<Unlocked, Fail> {
     let bad = || Fail::Other(tr!("Parametri di cifratura non validi"));
-    // Un file manomesso non deve poter indebolire la chiave né esaurire la memoria.
-    if k.name != "scrypt" || !(65536..=1048576).contains(&k.n) || !k.n.is_power_of_two() || k.r != 8 || !(1..=4).contains(&k.p) { return Err(bad()) }
+    // Un file manomesso non deve poter indebolire la chiave né esaurire la memoria: al massimo 256 MB, il doppio di quanto usa Plancia.
+    if k.name != "scrypt" || !(65536..=262144).contains(&k.n) || !k.n.is_power_of_two() || k.r != 8 || !(1..=4).contains(&k.p) { return Err(bad()) }
     let mut key = [0; 32]; let pw: Zeroizing<String> = Zeroizing::new(password.nfkc().collect());
     scrypt::scrypt(pw.as_bytes(), &B64.decode(&k.salt).map_err(|_| bad())?, &scrypt::Params::new(k.n.ilog2() as u8, k.r, k.p, 32).map_err(|_| bad())?, &mut key).map_err(|_| bad())?;
     Ok(Unlocked { key, kdf: k.clone() })
@@ -72,7 +72,8 @@ pub fn alive(i: &Value) -> bool { i["deleted"] != true }
 pub fn merge(docs: &[&Doc]) -> Doc {
     let mut m: HashMap<&str, &Value> = HashMap::new();
     for it in docs.iter().flat_map(|d| d.iter()) { match m.get(id(it)) { Some(o) if at(it) < at(o) || at(it) == at(o) && it.to_string() <= o.to_string() => {} _ => { m.insert(id(it), it); } } }
-    let limit = now() - 180 * 86_400_000; let mut l: Doc = m.into_values().filter(|i| alive(i) || at(i) > limit).cloned().collect();
+    // Le cancellazioni restano per sempre (pochi byte l'una): se scadessero, una copia vecchia del file rimessa sul drive farebbe tornare quello che si era tolto.
+    let mut l: Doc = m.into_values().cloned().collect();
     l.sort_by(|a, b| id(a).encode_utf16().cmp(id(b).encode_utf16())); l
 }
 pub fn same(a: &Doc, b: &Doc) -> bool { merge(&[a]) == merge(&[b]) }
