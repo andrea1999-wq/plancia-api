@@ -1,6 +1,6 @@
 [package]
 name = "plancia-android"
-version = "0.7.3"
+version = "0.7.4"
 description = "Il motore di Plancia per l'app Android: ponte JNI, terminale e desktop remoto"
 edition = "2024"
 publish = false
