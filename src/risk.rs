@@ -25,7 +25,7 @@ pub fn classify(command: &str) -> &'static str {
 /// Caratteri che potrebbero nascondere a chi approva quello che parte davvero.
 pub fn hidden(t: &str) -> bool { t.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n') || matches!(c as u32, 0xad | 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x2069 | 0xfeff)) }
 /// Il terminale interattivo sostituisce !x (e ^a^b a inizio riga) con pezzi della cronologia, anche tra virgolette doppie: partirebbe altro rispetto a quello che si legge.
-/// Si accettano solo i casi in cui né bash né zsh lo fanno: `! `, `!=`, `!(`, `!"`, `$!` da solo e `${!nome}`. Tutto il resto fuori da apici semplici aperti sulla stessa riga si rifiuta.
+/// Le eccezioni ammesse per le virgolette doppie e l'espansione indiretta devono essere complete. Fuori da queste eccezioni l'espansione della cronologia viene rifiutata.
 pub fn recalls(t: &str) -> bool {
     // In $'…' la barra vale anche davanti all'apice: qui non si segue, quindi non ci si fida.
     if t.contains("$'") && t.contains('!') { return true }
@@ -36,8 +36,9 @@ pub fn recalls(t: &str) -> bool {
             '\n' => { first = true; row += 1; i += 1; continue } '^' if first => return true, '\'' if !double => quote = if quote.is_none() { Some(row) } else { None }, '"' if quote.is_none() => double = !double,
             '\\' if quote.is_none() => { i += 1; if next == Some('\n') { first = true; row += 1; i += 1; continue } }
             '!' if quote != Some(row) => {
-                let calm = next.is_none_or(|n| n.is_whitespace() || matches!(n, '=' | '"')) || next == Some('(') && !double;
-                let last = was && next.is_some_and(|n| matches!(n, ';' | ')' | '&' | '|')); let named = i > 1 && c[i - 1] == '{' && c[i - 2] == '$' && !(i > 2 && c[i - 3] == '\\') && next.is_some_and(|n| n.is_ascii_alphabetic() || n == '_');
+                let calm = next.is_none_or(|n| n.is_whitespace() || n == '=' || double && n == '"') || next == Some('(') && !double;
+                let last = was && next.is_some_and(|n| matches!(n, ';' | ')' | '&' | '|')); let named = i > 1 && c[i - 1] == '{' && c[i - 2] == '$' && !(i > 2 && c[i - 3] == '\\') && next.is_some_and(|n| n.is_ascii_alphabetic() || n == '_')
+                    && c[i + 1..].iter().find(|&&y| matches!(y, '}' | '\'' | '"' | '$' | '\\' | '!' | '\n')) == Some(&'}');
                 if !(calm || last || named) { return true }
             } _ => {}
         }
