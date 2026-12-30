@@ -8,8 +8,9 @@ use ironrdp::{
     pdu::{Action, WriteBuf, gcc, geometry::{InclusiveRectangle, Rectangle}, nego, rdp::{capability_sets::{self, client_codecs_capabilities}, client_info::{PerformanceFlags, TimezoneInfo}}},
     session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, GracefulDisconnectReason, image::DecodedImage},
 };
-use plancia_motore::tr;
+use plancia_motore::{tr, x224};
 use serde_json::Value;
+use std::time::{Duration, Instant};
 use x509_cert::der::{Decode, Reader, SliceReader};
 
 /// Oltre questa misura un messaggio del server non è credibile.
@@ -23,9 +24,9 @@ enum Fase {
     Aperta(Box<Vivo>),
     Finita,
 }
-struct Vivo { fase: ActiveStage, immagine: DecodedImage, fabbrica: connector::connection_activation::ConnectionActivationFactory, riparte: Option<Box<ConnectionActivationSequence>>, ridisegna: (bool, bool) }
+struct Vivo { fase: ActiveStage, immagine: DecodedImage, fabbrica: connector::connection_activation::ConnectionActivationFactory, riparte: Option<Box<ConnectionActivationSequence>>, ridisegna: (bool, bool), /** Il server non manda immagini. */ fermo: bool }
 
-pub struct Desktop { fase: Fase, server: String, buf: Vec<u8>, tasti: Database, sporco: Option<InclusiveRectangle>, attesa: Option<(u32, u32)> }
+pub struct Desktop { fase: Fase, server: String, buf: Vec<u8>, tasti: Database, sporco: Option<InclusiveRectangle>, attesa: Option<(u32, u32)>, /** Prima di allora niente altre misure. */ calma: Option<Instant>, /** Lo schermo si sta guardando. */ davanti: bool, ordine: x224::Restart }
 /// Cosa è successo dopo un passo: byte da mandare al server, oppure la fine con il perché.
 pub enum Esito { Collega(Vec<u8>), Aperta(Vec<u8>), Finita(String) }
 
@@ -38,7 +39,7 @@ fn config(q: &Value) -> connector::Config {
         keyboard_type: gcc::KeyboardType::IBM_ENHANCED, keyboard_subtype: 0, keyboard_layout: 0x409, keyboard_functional_keys_count: 12, connection_type: gcc::ConnectionType::Lan, ime_file_name: String::new(), dig_product_id: String::new(),
         desktop_size: DesktopSize { width: n("larga", 1280) & !1, height: n("alta", 800) }, monitor_layout: None,
         bitmap: Some(connector::BitmapConfig { lossy_compression: true, color_depth: 32, codecs: client_codecs_capabilities(&[]).unwrap_or_default(), drawing_orders: false }),
-        client_build: 0, client_name: "Plancia".into(), client_dir: "C:\\Windows\\System32\\mstscax.dll".into(), platform: capability_sets::MajorPlatformType::ANDROID,
+        client_build: x224::BUILD, client_name: "Plancia".into(), client_dir: "C:\\Windows\\System32\\mstscax.dll".into(), platform: capability_sets::MajorPlatformType::ANDROID,
         // Il puntatore non si disegna: sul telefono si tocca.
         enable_server_pointer: false, pointer_software_rendering: false,
         request_data: None, autologon: !t("utente").is_empty(), enable_audio_playback: false, audio_playback_mode: None, enable_audio_capture: false, redirect_multiple_audio_devices: false, compression_type: None, multitransport_flags: None, support_dyn_vc_gfx_protocol: false, rdp_version: gcc::RdpVersion::V5_PLUS,
@@ -77,12 +78,12 @@ impl Desktop {
         // L'indirizzo del telefono finisce al server ma non serve a niente: non si dà quello vero.
         let mut c = ClientConnector::new(config(q), ([127, 0, 0, 1], 0).into()).with_static_channel(DrdynvcClient::new().with_dynamic_channel(DisplayControlClient::new(|_| Ok(vec![]))));
         let mut o = WriteBuf::new(); c.step_no_input(&mut o).map_err(|e| spiega(&e, false))?;
-        Ok((Self { fase: Fase::Saluto(Box::new(c)), server: q["server"].as_str().unwrap_or("").to_owned(), buf: vec![], tasti: Database::new(), sporco: None, attesa: None }, plancia_motore::x224::anonymous(o.filled())))
+        Ok((Self { fase: Fase::Saluto(Box::new(c)), server: q["server"].as_str().unwrap_or("").to_owned(), buf: vec![], tasti: Database::new(), sporco: None, attesa: None, calma: None, davanti: true, ordine: x224::Restart::default() }, x224::anonymous(o.filled())))
     }
     /// Risposta al saluto e certificato del server, a TLS fatto. Senza certificato il server ha rifiutato.
     pub fn sicuro(&mut self, risposta: &[u8], cert: &[u8]) -> Esito { let r = self.fai_sicuro(risposta, cert); self.esito(r) }
     /// Byte arrivati dal server.
-    pub fn arrivo(&mut self, dati: &[u8]) -> Esito { self.buf.extend_from_slice(dati); let r = if self.buf.len() > TROPPO { Err(tr!("Connessione interrotta")) } else { self.gira() }; self.esito(r) }
+    pub fn arrivo(&mut self, dati: &[u8]) -> Esito { if matches!(self.fase, Fase::Collega(_) | Fase::Aperta(_)) { let v = self.ordine.push(dati); self.buf.extend(v) } else { self.buf.extend_from_slice(dati) } let r = if self.buf.len() > TROPPO { Err(tr!("Connessione interrotta")) } else { self.gira() }; self.esito(r) }
     fn esito(&mut self, r: Result<Vec<u8>, String>) -> Esito {
         match r { Err(m) => { self.fase = Fase::Finita; self.buf = vec![]; Esito::Finita(m) } Ok(o) if matches!(self.fase, Fase::Aperta(_)) => Esito::Aperta(o), Ok(o) => Esito::Collega(o) }
     }
@@ -112,7 +113,7 @@ impl Desktop {
         let Fase::Collega(mut c) = std::mem::replace(&mut self.fase, Fase::Finita) else { return Ok(()) };
         let Some(connector::ConnectionOutcome::Connected(r)) = c.state.take_outcome() else { return Err(tr!("Il server vuole mandarti su un altro computer: collegati direttamente a quello")) };
         let fase = ActiveStageBuilder { static_channels: r.static_channels, user_channel_id: r.user_channel_id, io_channel_id: r.io_channel_id, message_channel_id: r.message_channel_id, share_id: r.share_id, compression_type: r.compression_type, enable_server_pointer: r.enable_server_pointer, pointer_software_rendering: r.pointer_software_rendering }.build();
-        let d = r.desktop_size; self.fase = Fase::Aperta(Box::new(Vivo { fase, immagine: DecodedImage::new(PixelFormat::RgbA32, d.width, d.height), fabbrica: r.activation_factory, riparte: None, ridisegna: (r.refresh_rect_support, r.suppress_output_support) })); self.tutto(); Ok(())
+        let d = r.desktop_size; self.fase = Fase::Aperta(Box::new(Vivo { fase, immagine: DecodedImage::new(PixelFormat::RgbA32, d.width, d.height), fabbrica: r.activation_factory, riparte: None, ridisegna: (r.refresh_rect_support, r.suppress_output_support), fermo: false })); self.tutto(); Ok(())
     }
     fn tutto(&mut self) { if let Fase::Aperta(v) = &self.fase { let (w, h) = (v.immagine.width(), v.immagine.height()); if w > 0 && h > 0 { self.sporco = Some(InclusiveRectangle { left: 0, top: 0, right: w - 1, bottom: h - 1 }) } } }
 
@@ -130,7 +131,7 @@ impl Desktop {
             let Some(n) = n else { break }; if n == 0 { return Err(tr!("Risposta RDP non valida")) } if b.len() < n { break }
             let pezzo = self.buf[da..da + n].to_vec(); da += n; self.pezzo(&pezzo, &mut o)?;
         }
-        self.buf.drain(..da); self.chiedi_misura(&mut o); Ok(o.into_inner())
+        self.buf.drain(..da); self.chiedi_misura(&mut o); self.tenda(&mut o); Ok(o.into_inner())
     }
     fn pezzo(&mut self, p: &[u8], o: &mut WriteBuf) -> Result<(), String> {
         match &mut self.fase {
@@ -140,7 +141,7 @@ impl Desktop {
                 Ok(())
             }
             Fase::Collega(c) => { c.step(&licenza_xrdp(p), None, o).map_err(|e| spiega(&e, false))?; self.passi(o) }
-            Fase::Aperta(v) => { let tutto = Self::vivo(v, p, o, &mut self.sporco)?; if tutto { self.tutto() } Ok(()) }
+            Fase::Aperta(v) => { let tutto = Self::vivo(v, p, o, &mut self.sporco)?; if tutto { self.calma = Some(Instant::now() + Duration::from_millis(700)); self.tutto() } Ok(()) }
             _ => Ok(()),
         }
     }
@@ -154,7 +155,7 @@ impl Desktop {
             while !matches!(r.connection_activation_state(), ConnectionActivationState::Finalized { .. }) && r.next_pdu_hint().is_none() { r.step_no_input(o).map_err(|e| spiega(&e, false))?; }
             let ConnectionActivationState::Finalized { desktop_size: d, share_id, enable_server_pointer, pointer_software_rendering, static_channel_chunk_size, .. } = r.connection_activation_state() else { return Ok(false) };
             let ok = v.fase.reactivate(r.io_channel_id(), r.user_channel_id(), share_id, enable_server_pointer, pointer_software_rendering, static_channel_chunk_size); if !ok { return Err(tr!("Risposta RDP non valida")) }
-            v.immagine = DecodedImage::new(PixelFormat::RgbA32, d.width, d.height); v.riparte = None; return Ok(true);
+            v.immagine = DecodedImage::new(PixelFormat::RgbA32, d.width, d.height); v.riparte = None; v.fermo = false; return Ok(true);
         }
         let azione = Action::from_fp_output_header(p[0]).map_err(|_| tr!("Risposta RDP non valida"))?;
         for u in v.fase.process(&mut v.immagine, azione, p, None).map_err(|_| tr!("Connessione interrotta"))? {
@@ -172,11 +173,18 @@ impl Desktop {
     }
 
     /// Nuova misura: parte appena il server è pronto a riceverla. Chi non la sa cambiare la ignora.
+    /// Una per volta: se la seconda arriva prima che la prima sia sullo schermo, xrdp 0.9 perde la memoria condivisa con il desktop e chiude la sessione.
     pub fn misura(&mut self, w: u32, h: u32) -> Vec<u8> { self.attesa = Some((w.clamp(200, 8192) & !1, h.clamp(200, 8192))); let mut o = WriteBuf::new(); self.chiedi_misura(&mut o); o.into_inner() }
     fn chiedi_misura(&mut self, o: &mut WriteBuf) {
-        let (Fase::Aperta(v), Some((w, h))) = (&mut self.fase, self.attesa) else { return }; if v.riparte.is_some() { return }
+        let (Fase::Aperta(v), Some((w, h))) = (&mut self.fase, self.attesa) else { return }; if v.riparte.is_some() || self.calma.is_some_and(|t| Instant::now() < t) { return }
         if (u32::from(v.immagine.width()), u32::from(v.immagine.height())) == (w, h) { self.attesa = None; return }
-        if v.fase.display_control_ready() == Some(true) { self.attesa = None; if let Some(Ok(b)) = v.fase.encode_resize(w, h, Some(100), None) { o.write_slice(&b) } }
+        if v.fase.display_control_ready() == Some(true) { self.attesa = None; self.calma = Some(Instant::now() + Duration::from_millis(2500)); if let Some(Ok(b)) = v.fase.encode_resize(w, h, Some(100), None) { o.write_slice(&b) } }
+    }
+    /// Se lo schermo non si guarda (app dietro, altra schermata) il server smette di mandare immagini; tornando davanti lo ridisegna tutto.
+    pub fn mostra(&mut self, si: bool) -> Vec<u8> { self.davanti = si; let mut o = WriteBuf::new(); self.tenda(&mut o); o.into_inner() }
+    fn tenda(&mut self, o: &mut WriteBuf) {
+        let Fase::Aperta(v) = &mut self.fase else { return }; if v.riparte.is_some() || !v.ridisegna.1 || v.fermo != self.davanti { return }
+        if let Ok(b) = v.fase.encode_suppress_output(self.davanti.then(|| (v.immagine.width(), v.immagine.height()))) { v.fermo = !self.davanti; o.write_slice(&b) }
     }
     /// Eventi, tre numeri ciascuno: [0 muovi x y] [1 premi tasto-mouse] [2 lascia] [3 rotella quanto] [4 premi codice] [5 lascia codice] [6 carattere].
     pub fn eventi(&mut self, e: &[i32]) -> Vec<u8> {

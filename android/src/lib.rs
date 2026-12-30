@@ -87,6 +87,9 @@ pub extern "system" fn Java_it_plancia_app_Motore_desktopEventi<'l>(mut env: Env
 pub extern "system" fn Java_it_plancia_app_Motore_desktopMisura<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, h: jlong, larga: jint, alta: jint) -> JByteArray<'l> {
     env.with_env(|env| -> Result<_, Error> { let b = unsafe { banco(h) }.lock().unwrap().0.misura(larga.max(0) as u32, alta.max(0) as u32); env.byte_array_from_slice(&b) }).resolve::<ThrowRuntimeExAndDefault>()
 }
+/// `si` diverso da zero = lo schermo si vede: il server manda le immagini.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_it_plancia_app_Motore_desktopMostra<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, h: jlong, si: jint) -> JByteArray<'l> { env.with_env(|env| -> Result<_, Error> { env.byte_array_from_slice(&unsafe { banco(h) }.lock().unwrap().0.mostra(si != 0)) }).resolve::<ThrowRuntimeExAndDefault>() }
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_it_plancia_app_Motore_desktopSaluta<'l>(mut env: EnvUnowned<'l>, _: JClass<'l>, h: jlong) -> JByteArray<'l> { env.with_env(|env| -> Result<_, Error> { env.byte_array_from_slice(&unsafe { banco(h) }.lock().unwrap().0.saluta()) }).resolve::<ThrowRuntimeExAndDefault>() }
 /// Il pezzo di schermo cambiato: vedi `Desktop::cambiato`.

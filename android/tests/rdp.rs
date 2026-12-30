@@ -1,4 +1,4 @@
-//! Il desktop remoto contro un server RDP vero con accesso di rete (NLA), come Windows. PLANCIA_RDP=host:porta prova anche contro quello, solo fino alla prima immagine.
+//! Il desktop remoto contro un server RDP vero con accesso di rete (NLA), come Windows. PLANCIA_RDP=host:porta prova anche contro quello, fino alla prima immagine; con PLANCIA_RDP_MISURA=1 anche i cambi di misura e la pausa delle immagini (xrdp).
 use ironrdp_server::{BitmapUpdate, Credentials, DesktopSize, DisplayContext, DisplayUpdate, KeyboardEvent, MouseEvent, PixelFormat, RdpServer, RdpServerDisplay, RdpServerDisplayUpdates, RdpServerInputHandler, ServerResult, TlsIdentityCtx};
 use motore::desktop::{Desktop, Esito};
 use serde_json::json;
@@ -70,6 +70,18 @@ async fn windows_con_nla() {
 async fn password_sbagliata() { let (dove, _) = server().await; let e = Filo::apri(&dove, "anna", "sbagliata").await.err().unwrap(); assert!(e.contains("Password errata") || e.contains("Accesso rifiutato"), "{e}") }
 #[tokio::test(flavor = "multi_thread")]
 async fn server_dato() {
-    let Ok(dove) = std::env::var("PLANCIA_RDP") else { return }; let mut f = Filo::apri(&dove, "", "").await.unwrap(); let mut colori = std::collections::HashSet::new();
-    for _ in 0..3000 { let c = f.d.cambiato(); if c.len() > 6 { colori.extend(c[6..].iter().copied()) } if colori.len() > 8 { return } if f.passo().await.is_err() { break } } panic!("solo {} colori", colori.len())
+    let Ok(dove) = std::env::var("PLANCIA_RDP") else { return }; let chi = std::env::var("PLANCIA_RDP_MISURA").map_or("", |_| "x" /* con un utente xrdp salta la sua finestra di accesso, che sta ferma */); let mut f = Filo::apri(&dove, chi, chi).await.unwrap(); let mut colori = std::collections::HashSet::new();
+    for _ in 0..3000 { let c = f.d.cambiato(); if c.len() > 6 { colori.extend(c[6..].iter().copied()) } if colori.len() > 8 { break } if f.passo().await.is_err() { break } }
+    if colori.len() > 8 { if std::env::var("PLANCIA_RDP_MISURA").is_ok() { misure(&mut f).await } return } panic!("solo {} colori", colori.len())
+}
+/// Contro un xrdp vero: una misura, poi due attaccate (vale l'ultima), poi niente immagini finché non si torna a guardare.
+async fn misure(f: &mut Filo) {
+    let mut ora = (0, 0);
+    for giro in [&[(1100, 700)][..], &[(1400, 900), (904, 640)], &[(1000, 760)]] {
+        for &(w, h) in giro { let o = f.d.misura(w, h); f.s.write_all(&o).await.unwrap() } let vuole = *giro.last().unwrap();
+        let t = std::time::Instant::now(); while ora != vuole { assert!(t.elapsed() < Duration::from_secs(12), "{ora:?} invece di {vuole:?}"); let o = f.d.misura(vuole.0, vuole.1); f.s.write_all(&o).await.unwrap(); if let Ok(r) = timeout(Duration::from_millis(100), f.passo()).await { r.unwrap(); } let c = f.d.cambiato(); if !c.is_empty() { ora = (c[0] as u32, c[1] as u32) } }
+    }
+    let conta = async |f: &mut Filo, ms| { let (t, mut n) = (std::time::Instant::now(), 0); while t.elapsed() < Duration::from_millis(ms) { if let Ok(r) = timeout(Duration::from_millis(100), f.passo()).await { r.unwrap(); n += 1 } } n };
+    assert!(conta(f, 1500).await > 10, "sullo schermo remoto deve muoversi qualcosa");
+    let o = f.d.mostra(false); f.s.write_all(&o).await.unwrap(); conta(f, 500).await; assert!(conta(f, 1500).await < 3, "immagini anche se nessuno guarda"); let o = f.d.mostra(true); f.s.write_all(&o).await.unwrap(); assert!(conta(f, 1500).await > 10, "immagini non riprese"); assert!(f.d.cambiato().len() > 6)
 }
