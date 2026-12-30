@@ -141,7 +141,7 @@ impl Desktop {
                 Ok(())
             }
             Fase::Collega(c) => { c.step(&licenza_xrdp(p), None, o).map_err(|e| spiega(&e, false))?; self.passi(o) }
-            Fase::Aperta(v) => { let tutto = Self::vivo(v, p, o, &mut self.sporco)?; if tutto { self.calma = Some(Instant::now() + Duration::from_millis(700)); self.tutto() } Ok(()) }
+            Fase::Aperta(v) => { let tutto = Self::vivo(v, p, o, &mut self.sporco)?; if tutto { self.calma = Some(Instant::now() + Duration::from_millis(1000)); self.tutto() } Ok(()) }
             _ => Ok(()),
         }
     }
@@ -178,7 +178,7 @@ impl Desktop {
     fn chiedi_misura(&mut self, o: &mut WriteBuf) {
         let (Fase::Aperta(v), Some((w, h))) = (&mut self.fase, self.attesa) else { return }; if v.riparte.is_some() || self.calma.is_some_and(|t| Instant::now() < t) { return }
         if (u32::from(v.immagine.width()), u32::from(v.immagine.height())) == (w, h) { self.attesa = None; return }
-        if v.fase.display_control_ready() == Some(true) { self.attesa = None; self.calma = Some(Instant::now() + Duration::from_millis(2500)); if let Some(Ok(b)) = v.fase.encode_resize(w, h, Some(100), None) { o.write_slice(&b) } }
+        if v.fase.display_control_ready() == Some(true) { self.attesa = None; self.calma = Some(Instant::now() + Duration::from_millis(4000)); if let Some(Ok(b)) = v.fase.encode_resize(w, h, Some(100), None) { o.write_slice(&b) } }
     }
     /// Se lo schermo non si guarda (app dietro, altra schermata) il server smette di mandare immagini; tornando davanti lo ridisegna tutto.
     pub fn mostra(&mut self, si: bool) -> Vec<u8> { self.davanti = si; let mut o = WriteBuf::new(); self.tenda(&mut o); o.into_inner() }
