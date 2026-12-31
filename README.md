@@ -43,7 +43,7 @@ You only want to use Plancia? You don't need this repository:
 cargo test                    # the engine
 cd android && cargo test      # terminal and remote desktop
 ```
-`data/i18n.json` and `data/risks.json` are generated in the Windows and Linux repository. Code comments are in Italian.
+`data/i18n.json` and `data/risks.json` are generated in the Windows and Linux repository. Names and comments in the code are in English.
 
 ## License
 

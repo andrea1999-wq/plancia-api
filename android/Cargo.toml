@@ -1,6 +1,6 @@
 [package]
 name = "plancia-android"
-version = "0.7.8"
+version = "0.7.9"
 description = "Il motore di Plancia per l'app Android: ponte JNI, terminale e desktop remoto"
 edition = "2024"
 publish = false
@@ -21,7 +21,8 @@ x509-cert = "0.3"
 [profile.release]
 lto = true
 codegen-units = 1
-opt-level = "s"
+# For speed and not for size: opening the vault takes half the time, encryption a quarter.
+opt-level = 3
 strip = true
 
 [profile.dev.package."*"]

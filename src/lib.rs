@@ -1,4 +1,4 @@
-//! Motore comune di Plancia: quello che non dipende dalla finestra né dal sistema, uguale per tutte le app.
+//! Plancia's shared engine: whatever depends neither on the window nor on the system, the same for all the apps.
 pub mod drive;
 pub mod i18n;
 pub mod risk;

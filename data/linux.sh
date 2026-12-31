@@ -1,4 +1,4 @@
-# Plancia: stato del server. Solo letture, nessun file scritto. Finisce quando si chiude la scheda.
+# Plancia: server status. Only reads, no file is written. It ends when the tab is closed.
 base() {
   export LC_ALL=C; PATH=$PATH:/usr/sbin:/sbin; T=; command -v timeout >/dev/null 2>&1 && T='timeout 5'
   case $(uname -s) in Linux) ;; MINGW*|MSYS*|CYGWIN*) echo @@win; return;; *) echo @@no; return;; esac

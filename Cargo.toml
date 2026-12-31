@@ -1,6 +1,6 @@
 [package]
 name = "plancia-motore"
-version = "0.7.8"
+version = "0.7.9"
 description = "Motore comune di Plancia: archivio cifrato, sincronizzazione, regole sui comandi e profili VPN"
 edition = "2024"
 publish = false
@@ -23,7 +23,7 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 
-# Senza ottimizzazione scrypt impiega decine di secondi anche nelle prove.
+# Without optimisation scrypt takes tens of seconds even in the tests.
 [profile.dev.package."*"]
 opt-level = 2
 debug = false

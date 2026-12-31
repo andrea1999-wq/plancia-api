@@ -1,5 +1,7 @@
-//! Un profilo WireGuard dall'ingresso, controllato e scritto come lo vuole il motore VPN del telefono. Serve alle prove di rete.
+//! A WireGuard profile from the input, checked and written the way the phone's VPN engine wants it. Used by the network
+//! tests.
 fn main() -> Result<(), String> {
     let t = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
-    print!("{}", plancia_motore::vpnconf::telefono(&plancia_motore::vpnconf::parse_wg(&t)?)); Ok(())
+    print!("{}", plancia_motore::vpnconf::for_phone(&plancia_motore::vpnconf::parse_wg(&t)?));
+    Ok(())
 }
