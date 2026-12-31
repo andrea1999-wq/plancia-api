@@ -6,6 +6,8 @@ pub mod i18n;
 #[cfg(feature = "ca")]
 mod ident;
 pub mod risk;
+#[cfg(feature = "ca")]
+pub mod stepca;
 pub mod store;
 pub mod vault;
 pub mod vpnconf;

@@ -1,7 +1,7 @@
 //! Everything the app asks the engine for, except the terminal.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use plancia_motore::{
-    cert, i18n, risk, tr,
+    cert, i18n, risk, stepca, tr,
     vault::{self, Fail, Kdf, Unlocked},
     vpnconf,
 };
@@ -90,8 +90,52 @@ fn run(q: &Value, k: &[u8]) -> Result<Value, Fail> {
             let (ca, question) = cert::host_ca(&q["voce"]).map_err(Fail::Other)?;
             json!({ "voce": ca, "domanda": question })
         }
+        x if x.starts_with("stepca:") => step_ca(&x[7..], q, k).map_err(Fail::Other)?,
         x => return Err(other_failure(format!("domanda sconosciuta: {x}"))),
     })
+}
+/// Certificates from a step-ca. The app does the talking, here is everything that has to be decided or read.
+fn step_ca(what: &str, q: &Value, k: &[u8]) -> Result<Value, String> {
+    let (p, a, conf, url, body) = (&q["provisioner"], &q["accesso"], &q["ca"], s(q, "url"), s(q, "corpo"));
+    let (name, user, status) = (s(q, "nome"), s(q, "utente"), q["stato"].as_u64().unwrap_or(0));
+    Ok(match what {
+        "ca" => json!({ "url": stepca::clean_url(url)?, "fingerprint": stepca::clean_fingerprint(s(q, "impronta"))? }),
+        "voce" => stepca::entry(&q["voce"], q["nuova"] == true)?,
+        "indirizzo" => stepca::target(url)?,
+        "radice" => json!(STANDARD.encode(stepca::root(url, s(q, "impronta"), body)?)),
+        "pagina" => stepca::page(url, status, s(q, "data"), body)?,
+        // With the opened key of the provisioner apart, like the vault's.
+        "gettone" => json!(stepca::token(k, conf, p, name, user)?),
+        "richiesta" => json!(stepca::request(s(q, "gettone"), &data(q, "chiave")?, name, user)),
+        "certificato" => stepca::signed(status, body, &data(q, "chiave")?, name, s(conf, "provisioner"))?,
+        "fornitore" => stepca::provider(p),
+        "accesso" => stepca::sign_in(p, &q["fornitore"], body)?,
+        "ritorno" => match stepca::callback(&data(q, "testa")?, a) {
+            (Some(Ok(code)), page) => json!({ "codice": code, "pagina": page }),
+            (Some(Err(e)), page) => json!({ "errore": e, "pagina": page }),
+            (None, page) => json!({ "pagina": page }),
+        },
+        "modulo" => json!(stepca::form(p, a, s(q, "codice"))),
+        "identita" => stepca::id_token(a, body)?,
+        "fallito" => json!(stepca::failed(s(q, "perche"))),
+        x => return Err(format!("domanda sconosciuta: stepca:{x}")),
+    })
+}
+/// Opens a provisioner's key with its password: 0 and the key, or 1 and the error in JSON.
+pub fn open_provisioner(password: &[u8], jwe: &[u8]) -> Zeroizing<Vec<u8>> {
+    let r = match (std::str::from_utf8(jwe), std::str::from_utf8(password)) {
+        (Ok(j), Ok(p)) => stepca::open_key(j, p),
+        _ => Err("la chiave non è testo"),
+    };
+    let (n, bytes) = match r {
+        Ok(Some(k)) => (0, k),
+        Ok(None) => (1, Zeroizing::new(json!({ "password": true, "errore": "" }).to_string())),
+        Err(e) => (1, Zeroizing::new(json!({ "errore": e }).to_string())),
+    };
+    let mut v = Zeroizing::new(Vec::with_capacity(1 + bytes.len()));
+    v.push(n);
+    v.extend_from_slice(bytes.as_bytes());
+    v
 }
 /// From the password to the key: 0 and its 32 bytes, or 1 and the error in JSON.
 pub fn derive(password: &[u8], params: &[u8]) -> Zeroizing<Vec<u8>> {
@@ -201,5 +245,24 @@ mod tests {
             json!({ "cosa": "garante", "certificato": "AAAA", "chiave": "AAAA", "cas": c["chiavi"], "host": "srv.lan" }),
         );
         assert!(why["ok"].is_string())
+    }
+    #[test]
+    fn step_ca() {
+        let ca = ask(json!({ "cosa": "stepca:ca", "url": "ca.lan:9000", "impronta": "" }));
+        assert_eq!(ca["ok"], json!({ "url": "https://ca.lan:9000", "fingerprint": "" }));
+        let at = &ask(json!({ "cosa": "stepca:indirizzo", "url": "https://ca.lan:9000/root/ab" }))["ok"];
+        assert_eq!(at, &json!({ "sito": "ca.lan:9000", "host": "ca.lan", "porta": 9000, "percorso": "/root/ab" }));
+        let a = json!({ "stato": "s", "emittente": "" });
+        let back =
+            |t: &str| ask(json!({ "cosa": "stepca:ritorno", "testa": STANDARD.encode(t), "accesso": a }))["ok"].clone();
+        assert_eq!(back("GET /?state=s&code=c HTTP/1.1\r\n\r\n")["codice"], "c");
+        assert!(back("GET /?state=s&error=x HTTP/1.1\r\n\r\n")["errore"].is_string());
+        assert!(back("GET /?code=c HTTP/1.1\r\n\r\n").get("codice").is_none());
+        // Without a key no token; an odd answer is an error in words, never a panic.
+        for what in ["gettone", "radice", "pagina", "accesso", "voce", "boh"] {
+            assert!(ask(json!({ "cosa": format!("stepca:{what}") }))["errore"].is_string(), "{what}")
+        }
+        let r = open_provisioner(b"x", b"y");
+        assert!(r[0] == 1 && serde_json::from_slice::<Value>(&r[1..]).unwrap()["password"].is_null())
     }
 }

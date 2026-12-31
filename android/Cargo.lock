@@ -2638,14 +2638,19 @@ version = "0.7.10"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",
+ "ed25519-dalek",
  "fancy-regex",
  "jiff",
+ "p256",
+ "pbkdf2 0.12.2",
  "rand 0.9.5",
  "scrypt",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ssh-key",
  "unicode-normalization",
+ "url",
  "zeroize",
 ]
 
