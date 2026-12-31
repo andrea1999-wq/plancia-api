@@ -1,6 +1,7 @@
 //! Everything the app asks the engine for, except the terminal.
+use base64::{Engine, engine::general_purpose::STANDARD};
 use plancia_motore::{
-    i18n, risk, tr,
+    cert, i18n, risk, tr,
     vault::{self, Fail, Kdf, Unlocked},
     vpnconf,
 };
@@ -22,6 +23,11 @@ fn unlocked(q: &Value, k: &[u8]) -> Result<Unlocked, Fail> {
 }
 fn items(v: &Value) -> Result<Vec<Value>, Fail> {
     v.as_array().cloned().ok_or_else(|| other_failure("voci"))
+}
+
+/// Bytes, in base64.
+fn data(v: &Value, k: &str) -> Result<Vec<u8>, Fail> {
+    STANDARD.decode(s(v, k)).map_err(other_failure)
 }
 
 fn run(q: &Value, k: &[u8]) -> Result<Value, Fail> {
@@ -64,6 +70,26 @@ fn run(q: &Value, k: &[u8]) -> Result<Value, Fail> {
             vpnconf::headscale(s(q, "server"), s(q, "segreto"), s(q, "chiave"), s(q, "telefono"))
                 .map_err(Fail::Other)?
         ),
+        // The CAs that may answer for a server. The sessions arrive without passwords.
+        "cas" => {
+            let c = cert::among(&items(&q["ca"])?, &items(&q["sessioni"])?, &q["sessione"]);
+            let keys: Vec<String> = c.keys.iter().map(|k| k.to_string()).collect();
+            json!({ "chiavi": keys, "nomi": c.names, "incerta": c.unsure })
+        }
+        // Is a server's certificate valid for this key? null, or why not.
+        "garante" => {
+            let cas: Vec<_> = items(&q["cas"])?.iter().filter_map(|c| c.as_str()?.parse().ok()).collect();
+            json!(cert::verdict(&data(q, "certificato")?, &data(q, "chiave")?, &cas, s(q, "host")).err())
+        }
+        // Without "chiave" it isn't checked whose it is.
+        "certificato" => {
+            let key = if q["chiave"].is_string() { Some(data(q, "chiave")?) } else { None };
+            cert::for_key(s(q, "testo"), key.as_deref(), s(q, "nome")).map_err(Fail::Other)?
+        }
+        "ca" => {
+            let (ca, question) = cert::host_ca(&q["voce"]).map_err(Fail::Other)?;
+            json!({ "voce": ca, "domanda": question })
+        }
         x => return Err(other_failure(format!("domanda sconosciuta: {x}"))),
     })
 }
@@ -151,5 +177,29 @@ mod tests {
     fn risks() {
         assert_eq!(ask(json!({ "cosa": "rischio", "comando": "rm -rf /" }))["ok"]["rischio"], "pericoloso");
         assert_eq!(ask(json!({ "cosa": "rischio", "comando": "uptime" }))["ok"]["rischio"], "lettura")
+    }
+    #[test]
+    fn certificates() {
+        // Made with ssh-keygen: a user's certificate for "mario", without an end.
+        const USER: &str = "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAINPqtu0T66q2UrqT739qqSj2cy7gDC6uRNZMAYz/YATNAAAAIARRGZJs50qsSRzuBgPgiwSdK4ZWQZjGgR3Ts8gePMOgAAAAAAAAAAAAAAABAAAAAXgAAAAJAAAABW1hcmlvAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAINZRhKV4joqRrOb8wD+hUkA0siz3rEEjxhDMnDV19TVbAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEBbgDK4gbQeu1/bpJgKCmkma++QDR8x/tDXLpEQpI1Io4j9WuuhCYSmSvrWoMGNFZgz+bfaOkt4w3QgWhLv7hQL";
+        const CA: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINZRhKV4joqRrOb8wD+hUkA0siz3rEEjxhDMnDV19TVb";
+        let c = &ask(json!({ "cosa": "certificato", "testo": USER, "nome": "Chiave" }))["ok"];
+        assert_eq!(
+            (&c["tipo"], &c["nomi"], &c["fino"], &c["perche"]),
+            (&json!("ssh-ed25519-cert-v01@openssh.com"), &json!("mario"), &json!(""), &Value::Null)
+        );
+        assert!(
+            ask(json!({ "cosa": "certificato", "testo": USER, "chiave": "AAAA", "nome": "" }))["errore"].is_string()
+        );
+        let ca = json!({ "publicKey": CA, "hosts": "*.lan", "name": "", "folder": "" });
+        let v = &ask(json!({ "cosa": "ca", "voce": ca }))["ok"];
+        assert!(v["voce"]["name"] == "*.lan" && v["domanda"].as_str().unwrap().contains("SHA256:"));
+        let srv = json!({ "id": "1", "kind": "ssh", "host": "srv.lan", "port": 22, "folder": "" });
+        let c = &ask(json!({ "cosa": "cas", "ca": [v["voce"]], "sessioni": [srv], "sessione": srv }))["ok"];
+        assert!(c["nomi"] == "*.lan" && c["incerta"].is_null() && c["chiavi"].as_array().unwrap().len() == 1);
+        let why = ask(
+            json!({ "cosa": "garante", "certificato": "AAAA", "chiave": "AAAA", "cas": c["chiavi"], "host": "srv.lan" }),
+        );
+        assert!(why["ok"].is_string())
     }
 }

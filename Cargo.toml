@@ -5,6 +5,11 @@ description = "Motore comune di Plancia: archivio cifrato, sincronizzazione, reg
 edition = "2024"
 publish = false
 
+[features]
+# Certificates of SSH, for the apps that have no SSH library of their own in Rust: with the features russh asks for on the
+# PC, so that both understand the same ones.
+ca = ["dep:ssh-key"]
+
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
@@ -14,6 +19,7 @@ rand = "0.9"
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+ssh-key = { version = "0.7.1", default-features = false, features = ["ed25519", "mldsa44-ed25519", "mldsa87-p384", "p256", "p384", "p521", "rsa", "sha1", "std"], optional = true }
 unicode-normalization = "0.1"
 zeroize = "1"
 
