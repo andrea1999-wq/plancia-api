@@ -363,7 +363,9 @@ pub fn callback(head: &[u8], a: &Value) -> (Option<E<String>>, String) {
         Some(Err(e)) => ("200 OK", e.clone()),
         None => ("404 Not Found", String::new()),
     };
-    let page = format!("<!doctype html><meta charset=utf-8><title>Plancia</title><p>{text}</p>");
+    // Without a width phones show it as a whole desktop page, far too small to read.
+    let view = "<meta name=viewport content='width=device-width'>";
+    let page = format!("<!doctype html><meta charset=utf-8>{view}<title>Plancia</title><p>{text}</p>");
     let head = format!(
         "HTTP/1.1 {status}\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         page.len()
