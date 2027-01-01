@@ -69,7 +69,9 @@ fn usable(p: &Value) -> bool {
         "OIDC" => p["clientID"].is_string() && p["configurationEndpoint"].is_string(),
         _ => false,
     };
-    kind && p["claims"]["enableSSHCA"] != false && !name.is_empty() && name.len() <= 200 && !hidden(name)
+    // In our questions a line break could pass off as text of ours.
+    let good = !name.is_empty() && name.len() <= 200 && !hidden(name) && !name.contains(char::is_control);
+    kind && good && p["claims"]["enableSSHCA"] != false
 }
 /// The root certificate (DER) in the answer to /root/fingerprint. It comes from someone still unknown: it has to match.
 pub fn root(url: &str, fp: &str, body: &str) -> E<Vec<u8>> {
@@ -144,7 +146,7 @@ pub fn entry(v: &Value, new: bool) -> E<Value> {
         _ => Err(tr!("Valore non valido")),
     };
     let (provisioner, name) = (text("provisioner", 200)?, text("name", 200)?);
-    if provisioner.is_empty() || hidden(provisioner) || hidden(name) {
+    if provisioner.is_empty() || [provisioner, name].iter().any(|t| hidden(t) || t.contains(char::is_control)) {
         return Err(tr!("Valore non valido"));
     }
     let mut n = json!({
@@ -496,7 +498,9 @@ mod tests {
         let p = |v: Value| usable(&v);
         assert!(p(json!({ "type": "JWK", "name": "a", "encryptedKey": "x" })));
         assert!(!p(json!({ "type": "JWK", "name": "a" })));
-        assert!(!p(json!({ "type": "JWK", "name": "a\u{202e}", "encryptedKey": "x" })));
+        for name in ["a\u{202e}", "a\nb", "a\u{1b}b"] {
+            assert!(!p(json!({ "type": "JWK", "name": name, "encryptedKey": "x" })), "{name:?}")
+        }
         assert!(!p(json!({ "type": "JWK", "name": "a", "encryptedKey": "x", "claims": { "enableSSHCA": false } })));
         assert!(p(json!({ "type": "OIDC", "name": "a", "clientID": "x", "configurationEndpoint": "https://a" })));
         assert!(!p(json!({ "type": "ACME", "name": "a" })));
@@ -603,7 +607,14 @@ mod tests {
         assert!(PrivateKey::from_openssh(s(&n, "privateKey")).is_ok());
         assert_ne!(n["privateKey"], entry(&v, true).unwrap()["privateKey"]);
         assert!(entry(&v, false).unwrap()["privateKey"].is_null());
-        for (k, x) in [("provisioner", ""), ("provisioner", "a\u{202e}"), ("name", "a\u{202e}"), ("url", "http://a")] {
+        for (k, x) in [
+            ("provisioner", ""),
+            ("provisioner", "a\u{202e}"),
+            ("provisioner", "a\nb"),
+            ("name", "a\u{202e}"),
+            ("name", "a\rb"),
+            ("url", "http://a"),
+        ] {
             let mut v = v.clone();
             v[k] = json!(x);
             assert!(entry(&v, false).is_err(), "{k}")
