@@ -139,7 +139,7 @@ pub fn signed(status: u64, body: &str, key: &[u8], name: &str, provisioner: &str
     cert::described(&c, name)
 }
 /// The fields to save, as step_ca_save on the PC. A new entry gets a key made here, which is worth nothing without
-/// certificates: older versions try it and are refused.
+/// certificates: older versions try it and are refused. The password is there only if it changes; `null` = forget it.
 pub fn entry(v: &Value, new: bool) -> E<Value> {
     let text = |k: &str, max: usize| match s(v, k) {
         t if t.chars().count() <= max => Ok(t.trim()),
@@ -157,6 +157,12 @@ pub fn entry(v: &Value, new: bool) -> E<Value> {
             "provisioner": provisioner,
         },
     });
+    match &v["password"] {
+        Value::Null => (),
+        Value::String(p) if p.is_empty() => n["password"] = Value::Null,
+        Value::String(p) if p.chars().count() <= 500 => n["password"] = json!(p),
+        _ => return Err(tr!("Valore non valido")),
+    }
     if new {
         let key = PrivateKey::from(Ed25519Keypair::from_seed(&vault::random::<32>()?));
         n["privateKey"] = json!(*key.to_openssh(LineEnding::LF).map_err(|e| e.to_string())?)
@@ -504,6 +510,27 @@ mod tests {
         assert!(!p(json!({ "type": "JWK", "name": "a", "encryptedKey": "x", "claims": { "enableSSHCA": false } })));
         assert!(p(json!({ "type": "OIDC", "name": "a", "clientID": "x", "configurationEndpoint": "https://a" })));
         assert!(!p(json!({ "type": "ACME", "name": "a" })));
+    }
+    #[test]
+    fn password_to_save() {
+        let entry = |password: Value| {
+            let mut v = json!({ "url": "ca.example.com", "provisioner": "first" });
+            if password != "missing" {
+                v["password"] = password
+            }
+            entry(&v, false)
+        };
+        // The app keeps the one there is, forgets it or changes it: as typed, spaces included.
+        assert_eq!(entry(json!("missing")).unwrap().get("password"), None);
+        assert_eq!(entry(Value::Null).unwrap().get("password"), None);
+        assert_eq!(entry(json!("")).unwrap().get("password"), Some(&Value::Null));
+        let long = "è".repeat(500);
+        for p in [" a b ", &long] {
+            assert_eq!(entry(json!(p)).unwrap()["password"], p)
+        }
+        for p in [json!(long.clone() + "x"), json!(1), json!([])] {
+            assert!(entry(p).is_err())
+        }
     }
     #[test]
     fn addresses_of_a_sign_in() {
