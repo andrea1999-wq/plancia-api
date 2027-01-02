@@ -57,6 +57,21 @@ pub extern "system" fn Java_it_plancia_app_Motore_deriveKey<'l>(
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
+/// Like `deriveKey`, for the key of a step-ca provisioner.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_it_plancia_app_Motore_openProvisioner<'l>(
+    mut env: EnvUnowned<'l>,
+    _: JClass<'l>,
+    password: JByteArray<'l>,
+    jwe: JByteArray<'l>,
+) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_, Error> {
+        let p = Zeroizing::new(env.convert_byte_array(&password)?);
+        let j = env.convert_byte_array(&jwe)?;
+        env.byte_array_from_slice(&questions::open_provisioner(&p, &j))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
 
 type TermHandle = Mutex<TermScreen>;
 /// # Safety
