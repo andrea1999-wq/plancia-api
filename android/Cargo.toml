@@ -10,7 +10,8 @@ name = "motore"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-plancia-motore = { path = ".." }
+base64 = "0.22"
+plancia-motore = { path = "..", features = ["ca"] }
 alacritty_terminal = { version = "0.26", default-features = false }
 zeroize = "1"
 jni = "0.22"
